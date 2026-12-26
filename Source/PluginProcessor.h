@@ -72,7 +72,7 @@ private:
     int lastStepIndex = 0;
     StepDirection lastStepDirection = StepDirection::Down;
     float lastStepVelocity = 0.0f;
-    double lastStepBeat = -1.0;
+    bool hasLastStep = false;
 
     // Beat-based pending MIDI event queue (for cross-buffer strum scheduling)
     struct PendingMidiEvent

@@ -11,6 +11,8 @@ Build: `scripts/build-port.sh ../guitar-strum-sequencer` in `circuit-forge`. No 
   that is only edited and shown. `struct WebDisplay` is a friend of the processor to copy the voicing.
 - Every note is ended: `releaseLostNotes()` sends the note-offs that the original drops after a jump, a new start, CC 120 or 123,
   or when the host stops telling its position.
+- It plays on in loops shorter than its 16 steps, after a jump back and from a position below 0 (count-in), where the original stayed
+  silent until the song got past the point it had left.
 - A host's loop shorter than a thousandth of a beat no longer blocks the audio thread.
 
 ## Licences in the source tree

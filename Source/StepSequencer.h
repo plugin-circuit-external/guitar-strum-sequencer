@@ -42,8 +42,10 @@ public:
 private:
     std::array<float, STEP_COUNT> stepVelocities {};
     int currentStep = -1;
-    double nextStepBeat = -1.0;
-    double previousBlockEnd = -1.0;
+    static constexpr double noBeat = -1.0e9; // song positions can be below 0 (count-in)
+    double nextStepBeat = noBeat;
+    double previousBlockStart = noBeat;
+    double previousBlockEnd = noBeat;
 
     static constexpr int MAX_STEPS_PER_BLOCK = 32;
 

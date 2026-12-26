@@ -60,25 +60,21 @@ std::vector<StepSequencer::StepEvent> StepSequencer::processBlock (
 
     if (! isPlaying)
     {
-        previousBlockEnd = -1.0;
+        previousBlockEnd = noBeat;
         return events;
     }
 
     double stepDuration = getStepDuration (subdivisionIndex);
 
     // Detect transport jump (user seek, etc.) and reinitialize if needed.
-    // After a cycle wrap, nextStepBeat is already set correctly by the wrap
-    // logic below, so we must NOT blindly reinit on every backward jump.
-    bool needsReinit = (nextStepBeat < 0.0);
+    bool needsReinit = (nextStepBeat <= noBeat);
 
-    if (! needsReinit && previousBlockEnd > 0.0
-        && blockStartBeat < previousBlockEnd - stepDuration)
-    {
-        // Backward jump detected — only reinit if nextStepBeat is unreasonable
-        // (cycle wrap already positioned it correctly near cycleStart)
-        if (nextStepBeat > blockEndBeat + stepDuration * STEP_COUNT)
-            needsReinit = true;
-    }
+    // Backward jump, also the wrap of a cycle: the next step would only come
+    // when the song gets past the point it has left.
+    if (! needsReinit && previousBlockEnd > noBeat
+        && blockStartBeat < previousBlockEnd - 0.05
+        && blockStartBeat < previousBlockStart) // not for a host without a position: it stays at 0
+        needsReinit = true;
 
     // Forward jump: nextStepBeat is far behind the current position
     if (! needsReinit && nextStepBeat < blockStartBeat - stepDuration)
@@ -88,6 +84,7 @@ std::vector<StepSequencer::StepEvent> StepSequencer::processBlock (
     if (! needsReinit && nextStepBeat > blockEndBeat + stepDuration * STEP_COUNT)
         needsReinit = true;
 
+    previousBlockStart = blockStartBeat;
     previousBlockEnd = blockEndBeat;
 
     if (needsReinit)
@@ -99,12 +96,15 @@ std::vector<StepSequencer::StepEvent> StepSequencer::processBlock (
     // Validate cycle parameters — only use cycling if the range is sensible
     bool validCycle = isCycling && (cycleEnd > cycleStart + stepDuration * 0.5);
 
+    // The step at the cycle's end is the one at its start: it comes after the wrap.
+    const double scanEnd = validCycle && blockStartBeat < cycleEnd ? std::min (blockEndBeat, cycleEnd - 1e-6) : blockEndBeat;
+
     // Scan for step boundaries within this block (with safety limit).
     // No ">= blockStartBeat" check: after floor-based quantization or cycle
     // wrap, nextStepBeat may be up to 1 step before blockStartBeat, and we
     // still want to emit that event (it gets placed at sample 0 by the caller).
     int iterations = 0;
-    while (nextStepBeat < blockEndBeat && iterations < MAX_STEPS_PER_BLOCK)
+    while (nextStepBeat < scanEnd && iterations < MAX_STEPS_PER_BLOCK)
     {
         ++iterations;
 
@@ -133,6 +133,6 @@ std::vector<StepSequencer::StepEvent> StepSequencer::processBlock (
 void StepSequencer::reset()
 {
     currentStep = -1;
-    nextStepBeat = -1.0;
-    previousBlockEnd = -1.0;
+    nextStepBeat = noBeat;
+    previousBlockEnd = noBeat;
 }

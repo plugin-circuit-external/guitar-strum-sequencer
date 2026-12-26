@@ -102,7 +102,7 @@ void GuitarStrumSequencerProcessor::prepareToPlay (double sampleRate, int /*samp
     lastStepIndex = 0;
     lastStepDirection = StepDirection::Down;
     lastStepVelocity = 0.0f;
-    lastStepBeat = -1.0;
+    hasLastStep = false;
     voicer.reset();
     pendingEvents.clear();
     voicingForUIValid = false;
@@ -471,7 +471,7 @@ void GuitarStrumSequencerProcessor::processBlock (juce::AudioBuffer<float>& audi
                 sequencer.reset();
                 lastStepHadNoNotes = false;
                 lastStrumNotes.clear();
-                lastStepBeat = -1.0;
+                hasLastStep = false;
                 currentStepForUI.store (-1);
             }
             wasPlaying = isPlaying;
@@ -516,7 +516,7 @@ void GuitarStrumSequencerProcessor::processBlock (juce::AudioBuffer<float>& audi
                 // Record step info for potential re-trigger (even if empty/ghost)
                 lastStepIndex = event.stepIndex;
                 lastStepDirection = direction;
-                lastStepBeat = event.beatPosition;
+                hasLastStep = true;
                 lastStepVelocity = event.velocity;
 
                 // Rest step — silence and skip
@@ -583,7 +583,7 @@ void GuitarStrumSequencerProcessor::processBlock (juce::AudioBuffer<float>& audi
             // strum (or the strum was killed), regenerate immediately.
             // Only re-trigger when a noteOn arrived in this block —
             // note-offs changing the voicing should NOT cause extra strums.
-            if (isPlaying && lastStepBeat >= 0.0 && noteOnInBlock)
+            if (isPlaying && hasLastStep && noteOnInBlock)
             {
                 auto currentNotes = getNotesToStrum();
                 bool needsRetrigger = false;
@@ -622,8 +622,12 @@ void GuitarStrumSequencerProcessor::processBlock (juce::AudioBuffer<float>& audi
                 }
             }
 
+            // Emit all pending events that fall within this block's beat range
+            emitPendingEvents (outputBuffer, blockStartBeat, blockEndBeat,
+                               beatsPerSample, numSamples);
+
             // Normalise pending events whose beat positions overshot cycleEnd
-            // (e.g. strum notes that spread past the cycle boundary).
+            // (e.g. strum notes that spread past the cycle boundary) and weren't in this block.
             // After the transport wraps, these need to map into the new cycle.
             if (isCycling && cycleEnd > cycleStart + 0.001 && ! pendingEvents.empty())
             {
@@ -634,10 +638,6 @@ void GuitarStrumSequencerProcessor::processBlock (juce::AudioBuffer<float>& audi
                         evt.beatPosition -= cycleLength;
                 }
             }
-
-            // Emit all pending events that fall within this block's beat range
-            emitPendingEvents (outputBuffer, blockStartBeat, blockEndBeat,
-                               beatsPerSample, numSamples);
         }
     }
 
