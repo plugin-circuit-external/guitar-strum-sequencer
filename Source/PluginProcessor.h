@@ -1,6 +1,8 @@
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <array>
+#include <bitset>
 #include "GuitarVoicer.h"
 #include "StepSequencer.h"
 #include "StrumEngine.h"
@@ -45,6 +47,7 @@ public:
     bool isVoicingForUIValid() const { return voicingForUIValid.load(); }
 
 private:
+    friend struct WebDisplay; // wclap/sync.h: shows another instance's voicing in the editor
     VoicingResult currentVoicingForUI;
     std::atomic<bool> voicingForUIValid { false };
     juce::AudioProcessorValueTreeState apvts;
@@ -87,6 +90,10 @@ private:
     void emitPendingEvents (juce::MidiBuffer& buffer, double blockStartBeat,
                             double blockEndBeat, double beatsPerSample, int numSamples);
     void killActiveNotesAt (double beatPos);
+
+    // What has been sent and has no note-off yet, per channel
+    std::array<std::bitset<128>, 16> soundingNotes;
+    void releaseLostNotes (juce::MidiBuffer& buffer, int samplePos);
 
     VoicingParams readVoicingParams();
 

@@ -1,5 +1,7 @@
 #include "PluginProcessor.h"
+#if ! GUITAR_STRUM_HEADLESS
 #include "PluginEditor.h"
+#endif
 
 GuitarStrumSequencerProcessor::GuitarStrumSequencerProcessor()
     : AudioProcessor (BusesProperties()),
@@ -277,6 +279,48 @@ void GuitarStrumSequencerProcessor::killActiveNotesAt (double beatPos)
     strumEngine.clearActiveNotes();
 }
 
+// Notes whose note-off got lost: dropped with the pending events after a jump, or forgotten when
+// playback starts anew, after CC 120/123, or when the host stops telling its position.
+void GuitarStrumSequencerProcessor::releaseLostNotes (juce::MidiBuffer& buffer, int samplePos)
+{
+    for (const auto metadata : buffer)
+    {
+        if (metadata.numBytes != 3)
+            continue;
+
+        const auto status = metadata.data[0] & 0xf0;
+        auto& notes = soundingNotes[static_cast<size_t> (metadata.data[0] & 0x0f)];
+        if (status == 0x90 && metadata.data[2] > 0)
+            notes.set (metadata.data[1]);
+        else if (status == 0x80 || status == 0x90)
+            notes.reset (metadata.data[1]);
+    }
+
+    for (int channel = 1; channel <= 16; ++channel)
+    {
+        auto& notes = soundingNotes[static_cast<size_t> (channel - 1)];
+        if (notes.none())
+            continue;
+
+        auto lost = notes;
+        for (auto& note : strumEngine.getActiveNotes())
+            if (note.channel == channel)
+                lost.reset (static_cast<size_t> (note.pitch));
+        for (auto& event : pendingEvents)
+            if (event.message.isNoteOff() && event.message.getChannel() == channel)
+                lost.reset (static_cast<size_t> (event.message.getNoteNumber()));
+
+        for (int pitch = 0; lost.any() && pitch < 128; ++pitch)
+        {
+            if (! lost.test (static_cast<size_t> (pitch)))
+                continue;
+            buffer.addEvent (juce::MidiMessage::noteOff (channel, pitch, (juce::uint8) 0), samplePos);
+            lost.reset (static_cast<size_t> (pitch));
+            notes.reset (static_cast<size_t> (pitch));
+        }
+    }
+}
+
 // ── Main processing ──────────────────────────────────────────────────
 
 void GuitarStrumSequencerProcessor::processBlock (juce::AudioBuffer<float>& audioBuffer,
@@ -377,12 +421,14 @@ void GuitarStrumSequencerProcessor::processBlock (juce::AudioBuffer<float>& audi
     }
 
     // Get transport info
+    bool hasPosition = false;
     auto playHead = getPlayHead();
     if (playHead != nullptr)
     {
         auto posInfo = playHead->getPosition();
         if (posInfo.hasValue())
         {
+            hasPosition = true;
             bool isPlaying = posInfo->getIsPlaying();
             bool isCycling = posInfo->getIsLooping();
             double cycleStart = 0.0, cycleEnd = 0.0;
@@ -579,7 +625,7 @@ void GuitarStrumSequencerProcessor::processBlock (juce::AudioBuffer<float>& audi
             // Normalise pending events whose beat positions overshot cycleEnd
             // (e.g. strum notes that spread past the cycle boundary).
             // After the transport wraps, these need to map into the new cycle.
-            if (isCycling && cycleEnd > cycleStart && ! pendingEvents.empty())
+            if (isCycling && cycleEnd > cycleStart + 0.001 && ! pendingEvents.empty())
             {
                 double cycleLength = cycleEnd - cycleStart;
                 for (auto& evt : pendingEvents)
@@ -595,12 +641,23 @@ void GuitarStrumSequencerProcessor::processBlock (juce::AudioBuffer<float>& audi
         }
     }
 
+    if (! hasPosition)
+    {
+        strumEngine.clearActiveNotes();
+        pendingEvents.clear();
+    }
+    releaseLostNotes (outputBuffer, std::max (0, audioBuffer.getNumSamples() - 1));
+
     midiMessages.swapWith (outputBuffer);
 }
 
 juce::AudioProcessorEditor* GuitarStrumSequencerProcessor::createEditor()
 {
+#if GUITAR_STRUM_HEADLESS
+    return nullptr;
+#else
     return new GuitarStrumSequencerEditor (*this);
+#endif
 }
 
 void GuitarStrumSequencerProcessor::getStateInformation (juce::MemoryBlock& destData)

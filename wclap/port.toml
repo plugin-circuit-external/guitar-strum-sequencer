@@ -1,0 +1,10 @@
+title = "Guitar Strum Sequencer"
+description = "Turns held chords into guitar strumming patterns, with guitar voicings"
+authors = ["Allen SC Wu"]
+license = "MIT"
+homepage = "https://github.com/allenloves/GuitarStrumSequencer"
+
+[upstream]
+repository = "https://github.com/allenloves/GuitarStrumSequencer"
+commit = "111ec919e5a5cef5ff500e967179347aa31ed628"
+changes = "Built for WebAssembly, with the editor as a separate web module. Notes whose note-off got lost are ended."
