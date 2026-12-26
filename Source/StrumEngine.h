@@ -25,7 +25,7 @@ public:
     };
 
     // Generate strum notes with beat-based offsets
-    std::vector<StrumNote> generateStrum (const std::vector<int>& notesToStrum,
+    const std::vector<StrumNote>& generateStrum (const std::vector<int>& notesToStrum,
                                           StepDirection direction,
                                           float velocity,
                                           float strumSpeedMs,
@@ -34,11 +34,12 @@ public:
                                           double tempo);
 
     const std::vector<ActiveNote>& getActiveNotes() const { return activeNotes; }
-    void setActiveNotes (std::vector<ActiveNote> notes) { activeNotes = std::move (notes); }
     void clearActiveNotes() { activeNotes.clear(); }
 
 private:
     std::vector<ActiveNote> activeNotes;
+    std::vector<int> ordered;       // these two keep their memory between strums
+    std::vector<StrumNote> result;
     std::mt19937 rng;
 
     static int clamp (int value, int minVal, int maxVal);

@@ -11,6 +11,7 @@ const std::array<std::array<int, GuitarVoicer::NUM_STRINGS>, GuitarVoicer::NUM_T
 const std::array<int, 8> GuitarVoicer::CC_MAP = {{ 85, 86, 87, 102, 103, 104, 105, 106 }};
 
 GuitarVoicer::GuitarVoicer()
+    : voicingCache (CACHE_SIZE)
 {
     reset();
 }
@@ -18,7 +19,14 @@ GuitarVoicer::GuitarVoicer()
 void GuitarVoicer::reset()
 {
     currentPosition = -1;
-    voicingCache.clear();
+    clearCache();
+}
+
+void GuitarVoicer::clearCache()
+{
+    for (auto& entry : voicingCache)
+        entry.key = {};
+    cacheCount = 0;
 }
 
 std::array<int, GuitarVoicer::NUM_STRINGS> GuitarVoicer::getStringOpenPitches (int tuningIndex, int capo) const
@@ -125,25 +133,26 @@ int GuitarVoicer::scoreVoicing (const std::array<StringNote, NUM_STRINGS>& voici
     return score;
 }
 
-std::string GuitarVoicer::makeCacheKey (const std::vector<int>& pitchClasses, int position,
-                                        const std::array<int, NUM_STRINGS>& openPitches)
+GuitarVoicer::CacheKey GuitarVoicer::makeCacheKey (const std::vector<int>& pitchClasses, int position,
+                                                   const std::array<int, NUM_STRINGS>& openPitches)
 {
-    std::string key;
-    for (size_t i = 0; i < pitchClasses.size(); ++i)
-    {
-        if (i > 0) key += ',';
-        key += std::to_string (pitchClasses[i]);
-    }
-    key += '@';
-    key += std::to_string (position);
+    CacheKey key;
+    for (auto pc : pitchClasses) // at most 12, each once
+        key.chord = (key.chord << 4) | static_cast<std::uint64_t> (pc + 1);
     // Include open pitches (encodes tuning + capo) so cache invalidates on change
-    key += '#';
-    for (size_t i = 0; i < openPitches.size(); ++i)
-    {
-        if (i > 0) key += ',';
-        key += std::to_string (openPitches[i]);
-    }
+    key.place = static_cast<std::uint64_t> (position);
+    for (auto pitch : openPitches)
+        key.place = (key.place << 8) | static_cast<std::uint64_t> (pitch);
     return key;
+}
+
+GuitarVoicer::CacheEntry& GuitarVoicer::findCacheEntry (const CacheKey& key)
+{
+    auto hash = (key.chord ^ (key.place * 0x9e3779b97f4a7c15ull)) * 0xff51afd7ed558ccdull;
+    auto index = static_cast<size_t> (hash >> 32) & (CACHE_SIZE - 1);
+    while (voicingCache[index].key.chord != 0 && ! (voicingCache[index].key == key))
+        index = (index + 1) & (CACHE_SIZE - 1);
+    return voicingCache[index];
 }
 
 VoicingResult GuitarVoicer::findBestVoicing (const std::vector<int>& pitchClasses,
@@ -152,15 +161,22 @@ VoicingResult GuitarVoicer::findBestVoicing (const std::vector<int>& pitchClasse
                                               const VoicingParams& params)
 {
     auto cacheKey = makeCacheKey (pitchClasses, position, params.openPitches);
-    auto it = voicingCache.find (cacheKey);
-    if (it != voicingCache.end())
-        return it->second;
+    if (auto& cached = findCacheEntry (cacheKey); cached.key == cacheKey)
+        return cached.result;
 
     int lowFret = position;
     int highFret = std::min (position + params.fretSpan - 1, params.maxFret);
 
     // Build candidates per string
-    std::array<std::vector<StringNote>, NUM_STRINGS> candidates;
+    struct Candidates
+    {
+        std::array<StringNote, 32> notes; // muted, open and one per fret: never more than 17
+        size_t count = 0;
+        void push_back (StringNote note) { notes[count++] = note; }
+        size_t size() const { return count; }
+        const StringNote& operator[] (size_t i) const { return notes[i]; }
+    };
+    std::array<Candidates, NUM_STRINGS> candidates;
 
     for (int s = 0; s < NUM_STRINGS; ++s)
     {
@@ -239,7 +255,10 @@ VoicingResult GuitarVoicer::findBestVoicing (const std::vector<int>& pitchClasse
         result.score = bestScore;
     }
 
-    voicingCache[cacheKey] = result;
+    if (cacheCount >= CACHE_SIZE * 3 / 4)
+        clearCache();
+    findCacheEntry (cacheKey) = { cacheKey, result };
+    ++cacheCount;
     return result;
 }
 
@@ -258,7 +277,8 @@ VoicingResult GuitarVoicer::findBestPosition (const std::vector<int>& pitchClass
 
     int referencePos = params.initialPosition;
 
-    std::vector<int> positionsToTry = { 0 }; // always try open position
+    std::array<int, 32> positionsToTry { 0 }; // always try open position; the frets go up to 15
+    size_t numPositions = 1;
     int maxStartFret = params.maxFret - params.fretSpan + 1;
     int lo = std::max (0, referencePos - params.searchRange);
     int hi = std::min (maxStartFret, referencePos + params.searchRange);
@@ -266,15 +286,16 @@ VoicingResult GuitarVoicer::findBestPosition (const std::vector<int>& pitchClass
     for (int p = lo; p <= hi; ++p)
     {
         if (p != 0)
-            positionsToTry.push_back (p);
+            positionsToTry[numPositions++] = p;
     }
 
     VoicingResult bestResult;
     int bestCombinedScore = -10000;
     int bestPos = referencePos;
 
-    for (auto pos : positionsToTry)
+    for (size_t i = 0; i < numPositions; ++i)
     {
+        const int pos = positionsToTry[i];
         auto result = findBestVoicing (pitchClasses, rootPitchClass, pos, params);
         if (result.score <= -10000) continue;
 

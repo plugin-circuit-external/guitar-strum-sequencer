@@ -2,8 +2,7 @@
 
 #include <array>
 #include <vector>
-#include <unordered_map>
-#include <string>
+#include <cstdint>
 #include <cmath>
 #include <algorithm>
 
@@ -69,13 +68,28 @@ public:
 
     int getCurrentPosition() const { return currentPosition; }
     void setCurrentPosition (int pos) { currentPosition = pos; }
-    void clearCache() { voicingCache.clear(); }
+    void clearCache();
     void reset();
 
 private:
     int currentPosition = -1;
-    std::unordered_map<std::string, VoicingResult> voicingCache;
 
-    static std::string makeCacheKey (const std::vector<int>& pitchClasses, int position,
-                                     const std::array<int, NUM_STRINGS>& openPitches);
+    // A table of fixed size, so that the audio thread never allocates
+    struct CacheKey
+    {
+        std::uint64_t chord = 0, place = 0; // chord is never 0 for a chord
+        bool operator== (const CacheKey& other) const { return chord == other.chord && place == other.place; }
+    };
+    struct CacheEntry
+    {
+        CacheKey key;
+        VoicingResult result;
+    };
+    static constexpr size_t CACHE_SIZE = 4096; // a power of two
+    std::vector<CacheEntry> voicingCache;
+    size_t cacheCount = 0;
+
+    static CacheKey makeCacheKey (const std::vector<int>& pitchClasses, int position,
+                                  const std::array<int, NUM_STRINGS>& openPitches);
+    CacheEntry& findCacheEntry (const CacheKey& key); // the entry of the key, or the free one for it
 };

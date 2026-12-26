@@ -48,7 +48,7 @@ const wclap_juce::PluginInfo& wclap_juce::getPluginInfo()
         features,
         "/ui/index.html",
         700,
-        500
+        584
     };
 
     return info;

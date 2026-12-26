@@ -7,7 +7,7 @@ GuitarStrumSequencerEditor::GuitarStrumSequencerEditor (GuitarStrumSequencerProc
       controlPanelComp (p.getAPVTS(), p)
 {
     setLookAndFeel (&customLookAndFeel);
-    setSize (700, 500);
+    setSize (700, 584); // high enough for the control panel's last rows
 
     // Subdivision selector in header
     subdivisionBox.addItemList ({ "8th Notes", "16th Notes" }, 1);

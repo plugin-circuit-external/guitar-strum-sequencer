@@ -7,6 +7,17 @@ GuitarStrumSequencerProcessor::GuitarStrumSequencerProcessor()
     : AudioProcessor (BusesProperties()),
       apvts (*this, nullptr, "Parameters", createParameterLayout())
 {
+    for (int i = 0; i < StepSequencer::STEP_COUNT; ++i)
+    {
+        stepParams[static_cast<size_t> (i)] = apvts.getRawParameterValue ("step" + juce::String (i + 1));
+        directionParams[static_cast<size_t> (i)] = apvts.getRawParameterValue ("dir" + juce::String (i + 1));
+    }
+
+    for (auto* notes : { &heldNotes, &voicedNotes, &lastStrumNotes })
+        notes->reserve (128);
+    pitchClasses.reserve (12);
+    pendingEvents.reserve (1024);
+    outputBuffer.ensureSize (65536);
 }
 
 GuitarStrumSequencerProcessor::~GuitarStrumSequencerProcessor() = default;
@@ -168,7 +179,7 @@ void GuitarStrumSequencerProcessor::updateVoicedNotes()
     }
 
     // Extract unique pitch classes
-    std::vector<int> pitchClasses;
+    pitchClasses.clear();
     bool seen[12] = {};
     for (auto pitch : heldNotes)
     {
@@ -187,14 +198,13 @@ void GuitarStrumSequencerProcessor::updateVoicedNotes()
 
     if (result.score > -10000)
     {
-        std::vector<int> pitches;
+        voicedNotes.clear();
         for (int s = 0; s < GuitarVoicer::NUM_STRINGS; ++s)
         {
             if (result.voicing[static_cast<size_t> (s)].pitch >= 0)
-                pitches.push_back (result.voicing[static_cast<size_t> (s)].pitch);
+                voicedNotes.push_back (result.voicing[static_cast<size_t> (s)].pitch);
         }
-        std::sort (pitches.begin(), pitches.end());
-        voicedNotes = pitches;
+        std::sort (voicedNotes.begin(), voicedNotes.end());
 
         currentVoicingForUI = result;
         voicingForUIValid = true;
@@ -211,7 +221,7 @@ void GuitarStrumSequencerProcessor::updateVoicedNotes()
     }
 }
 
-std::vector<int> GuitarStrumSequencerProcessor::getNotesToStrum()
+const std::vector<int>& GuitarStrumSequencerProcessor::getNotesToStrum()
 {
     if (apvts.getRawParameterValue ("guitarVoicing")->load() >= 0.5f)
         return voicedNotes;
@@ -330,11 +340,7 @@ void GuitarStrumSequencerProcessor::processBlock (juce::AudioBuffer<float>& audi
 
     // Sync step velocities from parameters
     for (int i = 0; i < StepSequencer::STEP_COUNT; ++i)
-    {
-        auto* param = apvts.getRawParameterValue ("step" + juce::String (i + 1));
-        if (param != nullptr)
-            sequencer.setStepVelocity (i, param->load());
-    }
+        sequencer.setStepVelocity (i, stepParams[static_cast<size_t> (i)]->load());
 
     bool voicingEnabled = apvts.getRawParameterValue ("guitarVoicing")->load() >= 0.5f;
 
@@ -343,12 +349,18 @@ void GuitarStrumSequencerProcessor::processBlock (juce::AudioBuffer<float>& audi
     int positionCCNumber = GuitarVoicer::CC_MAP[static_cast<size_t> (positionCCIndex)];
 
     // Process input MIDI
-    juce::MidiBuffer outputBuffer;
+    outputBuffer.clear();
     bool noteOnInBlock = false;
     bool allNotesReleasedInBlock = false;
 
     for (const auto metadata : midiMessages)
     {
+        if (metadata.numBytes > 3) // a long message would allocate
+        {
+            outputBuffer.addEvent (metadata.data, metadata.numBytes, metadata.samplePosition);
+            continue;
+        }
+
         auto msg = metadata.getMessage();
 
         if (msg.isNoteOn())
@@ -493,7 +505,7 @@ void GuitarStrumSequencerProcessor::processBlock (juce::AudioBuffer<float>& audi
 
             int subdivisionIndex = static_cast<int> (apvts.getRawParameterValue ("subdivision")->load());
 
-            auto stepEvents = sequencer.processBlock (blockStartBeat, blockEndBeat,
+            const auto& stepEvents = sequencer.processBlock (blockStartBeat, blockEndBeat,
                                                        isPlaying, isCycling,
                                                        cycleStart, cycleEnd,
                                                        subdivisionIndex);
@@ -509,9 +521,8 @@ void GuitarStrumSequencerProcessor::processBlock (juce::AudioBuffer<float>& audi
                 currentStepForUI.store (event.stepIndex);
 
                 // Read per-step direction from parameter
-                auto dirParamId = "dir" + juce::String (event.stepIndex + 1);
                 auto direction = static_cast<StepDirection> (
-                    static_cast<int> (apvts.getRawParameterValue (dirParamId)->load()));
+                    static_cast<int> (directionParams[static_cast<size_t> (event.stepIndex)]->load()));
 
                 // Record step info for potential re-trigger (even if empty/ghost)
                 lastStepIndex = event.stepIndex;
@@ -531,7 +542,7 @@ void GuitarStrumSequencerProcessor::processBlock (juce::AudioBuffer<float>& audi
                     continue;
                 }
 
-                auto notes = getNotesToStrum();
+                const auto& notes = getNotesToStrum();
 
                 if (notes.empty())
                 {
@@ -562,7 +573,7 @@ void GuitarStrumSequencerProcessor::processBlock (juce::AudioBuffer<float>& audi
                     pendingEvents.end());
 
                 // Generate strum with beat-based offsets
-                auto strumNotes = strumEngine.generateStrum (
+                const auto& strumNotes = strumEngine.generateStrum (
                     notes, direction, event.velocity,
                     strumSpeed, humanize, multiChannel, bpm);
 
@@ -585,7 +596,7 @@ void GuitarStrumSequencerProcessor::processBlock (juce::AudioBuffer<float>& audi
             // note-offs changing the voicing should NOT cause extra strums.
             if (isPlaying && hasLastStep && noteOnInBlock)
             {
-                auto currentNotes = getNotesToStrum();
+                const auto& currentNotes = getNotesToStrum();
                 bool needsRetrigger = false;
 
                 if (! currentNotes.empty())
@@ -606,7 +617,7 @@ void GuitarStrumSequencerProcessor::processBlock (juce::AudioBuffer<float>& audi
                             [] (const PendingMidiEvent& e) { return e.message.isNoteOn(); }),
                         pendingEvents.end());
 
-                    auto strumNotes = strumEngine.generateStrum (
+                    const auto& strumNotes = strumEngine.generateStrum (
                         currentNotes, lastStepDirection, lastStepVelocity,
                         strumSpeed, humanize, multiChannel, bpm);
 

@@ -4,6 +4,9 @@
 StrumEngine::StrumEngine()
     : rng (std::random_device{}())
 {
+    activeNotes.reserve (128);
+    ordered.reserve (128);
+    result.reserve (128);
 }
 
 int StrumEngine::clamp (int value, int minVal, int maxVal)
@@ -11,7 +14,7 @@ int StrumEngine::clamp (int value, int minVal, int maxVal)
     return std::min (maxVal, std::max (minVal, value));
 }
 
-std::vector<StrumNote> StrumEngine::generateStrum (const std::vector<int>& notesToStrum,
+const std::vector<StrumNote>& StrumEngine::generateStrum (const std::vector<int>& notesToStrum,
                                                     StepDirection direction,
                                                     float velocity,
                                                     float strumSpeedMs,
@@ -19,7 +22,7 @@ std::vector<StrumNote> StrumEngine::generateStrum (const std::vector<int>& notes
                                                     bool multiChannel,
                                                     double tempo)
 {
-    std::vector<StrumNote> result;
+    result.clear();
     if (notesToStrum.empty() || velocity <= 0.0f)
         return result;
 
@@ -27,7 +30,7 @@ std::vector<StrumNote> StrumEngine::generateStrum (const std::vector<int>& notes
 
     bool isDownStrum = (direction == StepDirection::Down);
 
-    std::vector<int> ordered = notesToStrum;
+    ordered = notesToStrum;
     if (! isDownStrum)
         std::reverse (ordered.begin(), ordered.end());
 
@@ -41,7 +44,7 @@ std::vector<StrumNote> StrumEngine::generateStrum (const std::vector<int>& notes
         if (globalOffsetMs < 0.0) globalOffsetMs = 0.0; // only delay, never early
     }
 
-    std::vector<ActiveNote> newActiveNotes;
+    activeNotes.clear();
 
     for (size_t i = 0; i < ordered.size(); ++i)
     {
@@ -70,9 +73,8 @@ std::vector<StrumNote> StrumEngine::generateStrum (const std::vector<int>& notes
         note.beatOffset = delayMs / msPerBeat;
 
         result.push_back (note);
-        newActiveNotes.push_back ({ note.pitch, note.channel });
+        activeNotes.push_back ({ note.pitch, note.channel });
     }
 
-    activeNotes = std::move (newActiveNotes);
     return result;
 }

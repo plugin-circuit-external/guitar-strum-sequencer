@@ -13,6 +13,8 @@ Build: `scripts/build-port.sh ../guitar-strum-sequencer` in `circuit-forge`. No 
   or when the host stops telling its position.
 - It plays on in loops shorter than its 16 steps, after a jump back and from a position below 0 (count-in), where the original stayed
   silent until the song got past the point it had left.
+- The window is 84 px higher: the last rows, Search Range and Multi Channel, were cut off and couldn't be reached.
+- The audio thread allocates nothing: buffers and the table of voicings are preallocated, the chords are the same.
 - A host's loop shorter than a thousandth of a beat no longer blocks the audio thread.
 
 ## Licences in the source tree

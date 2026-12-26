@@ -82,10 +82,15 @@ private:
     };
     std::vector<PendingMidiEvent> pendingEvents;
 
+    // The audio thread allocates nothing: these keep their memory, and no parameter is looked up by a new string
+    juce::MidiBuffer outputBuffer;
+    std::vector<int> pitchClasses;
+    std::array<std::atomic<float>*, StepSequencer::STEP_COUNT> stepParams {}, directionParams {};
+
     void insertSorted (std::vector<int>& arr, int pitch);
     void removeFromArray (std::vector<int>& arr, int pitch);
     void updateVoicedNotes();
-    std::vector<int> getNotesToStrum();
+    const std::vector<int>& getNotesToStrum();
     void scheduleEvent (const juce::MidiMessage& msg, double beatPos);
     void emitPendingEvents (juce::MidiBuffer& buffer, double blockStartBeat,
                             double blockEndBeat, double beatsPerSample, int numSamples);

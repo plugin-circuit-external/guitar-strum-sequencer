@@ -28,7 +28,7 @@ public:
     };
 
     // Scan for step events within a block, returns list of triggered steps
-    std::vector<StepEvent> processBlock (double blockStartBeat,
+    const std::vector<StepEvent>& processBlock (double blockStartBeat,
                                           double blockEndBeat,
                                           bool isPlaying,
                                           bool isCycling,
@@ -41,6 +41,7 @@ public:
 
 private:
     std::array<float, STEP_COUNT> stepVelocities {};
+    std::vector<StepEvent> events; // keeps its memory between blocks
     int currentStep = -1;
     static constexpr double noBeat = -1.0e9; // song positions can be below 0 (count-in)
     double nextStepBeat = noBeat;

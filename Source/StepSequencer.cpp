@@ -3,6 +3,7 @@
 
 StepSequencer::StepSequencer()
 {
+    events.reserve (MAX_STEPS_PER_BLOCK);
     reset();
 }
 
@@ -47,7 +48,7 @@ int StepSequencer::calculateStepIndex (double beat, double stepDuration)
     return static_cast<int> (std::floor (pos / stepDuration)) % STEP_COUNT;
 }
 
-std::vector<StepSequencer::StepEvent> StepSequencer::processBlock (
+const std::vector<StepSequencer::StepEvent>& StepSequencer::processBlock (
     double blockStartBeat,
     double blockEndBeat,
     bool isPlaying,
@@ -56,7 +57,7 @@ std::vector<StepSequencer::StepEvent> StepSequencer::processBlock (
     double cycleEnd,
     int subdivisionIndex)
 {
-    std::vector<StepEvent> events;
+    events.clear();
 
     if (! isPlaying)
     {
