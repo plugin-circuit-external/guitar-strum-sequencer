@@ -15,6 +15,10 @@ Build: `scripts/build-port.sh ../guitar-strum-sequencer` in `circuit-forge`. No 
   silent until the song got past the point it had left.
 - The window is 84 px higher: the last rows, Search Range and Multi Channel, were cut off and couldn't be reached.
 - The audio thread allocates nothing: buffers and the table of voicings are preallocated, the chords are the same.
+- Not changed: a chord that isn't in the table yet is searched on the audio thread. Measured in the release build of `module.wasm`
+  (Node 22, Apple Silicon), for the key that completes the chord: at most 0.7 ms at the default settings with up to 7 different notes;
+  2.9 ms with 7 notes and 25 ms with 12 at the widest settings (Fret Span 5, Max Fret 15, Search Range 7). A block of 128 frames at
+  48 kHz lasts 2.7 ms, so such chords can drop out once.
 - A host's loop shorter than a thousandth of a beat no longer blocks the audio thread.
 
 ## Licences in the source tree
